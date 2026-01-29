@@ -1,0 +1,71 @@
+# .github/workflows/model_training.yml
+name: Model Training Pipeline
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'  # Tous les lundis à 02h00
+  workflow_dispatch:
+    inputs:
+      model_type:
+        description: 'Type de modèle à entraîner'
+        required: false
+        default: 'both'
+        type: choice
+        options:
+        - cnn
+        - gru
+        - both
+
+jobs:
+  train-models:
+    runs-on: ubuntu-latest-gpu  # Utilise GPU pour entraînement plus rapide
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Setup Python with GPU
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+    
+    - name: Install dependencies with GPU support
+      run: |
+        pip install -r requirements.txt
+        pip install tensorflow[and-cuda]
+    
+    - name: Download latest data
+      uses: actions/download-artifact@v3
+      with:
+        name: processed-data-$(date -d 'last friday' +%Y%m%d)
+        path: storage/data/
+    
+    - name: Train models
+      run: |
+        python src/models/trainer.py --model ${{ github.event.inputs.model_type }}
+        
+    - name: Evaluate models
+      run: |
+        python src/models/evaluator.py
+        
+    - name: Save best model
+      run: |
+        python src/models/trainer.py --save-best
+        
+    - name: Upload trained models
+      uses: actions/upload-artifact@v3
+      with:
+        name: trained-models-$(date +%Y%m%d)
+        path: storage/models/
+        
+    - name: Send training report
+      uses: dawidd6/action-send-mail@v3
+      with:
+        server_address: smtp.gmail.com
+        server_port: 587
+        username: ${{ secrets.EMAIL_USERNAME }}
+        password: ${{ secrets.EMAIL_PASSWORD }}
+        subject: "📊 Rapport entraînement AAPL - $(date +%Y-%m-%d)"
+        to: ${{ secrets.TEAM_EMAIL }}
+        html_body: file://training_report.html
+        attachments: model_performance.png, training_metrics.json

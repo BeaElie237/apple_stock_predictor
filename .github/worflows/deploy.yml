@@ -1,0 +1,61 @@
+# .github/workflows/deploy.yml
+name: Deploy to Hugging Face
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/app.py', 'requirements.txt']
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+      
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v2
+      
+    - name: Login to Hugging Face Container Registry
+      uses: docker/login-action@v2
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+        
+    - name: Build and push Docker image
+      uses: docker/build-push-action@v4
+      with:
+        context: .
+        push: true
+        tags: |
+          ghcr.io/${{ github.repository }}/apple-stock-predictor:latest
+          ghcr.io/${{ github.repository }}/apple-stock-predictor:${{ github.sha }}
+          
+    - name: Deploy to Hugging Face Spaces
+      env:
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      run: |
+        # Installation de la CLI Hugging Face
+        pip install huggingface-hub
+        
+        # Création du Space si nécessaire
+        python -c "
+        from huggingface_hub import create_repo, upload_folder
+        
+        repo_id = '${{ secrets.HF_USERNAME }}/apple-stock-predictor'
+        
+        try:
+            create_repo(repo_id, repo_type='space', space_sdk='docker')
+        except:
+            print('Space existe déjà')
+            
+        # Upload des fichiers nécessaires
+        upload_folder(
+            folder_path='.',
+            repo_id=repo_id,
+            repo_type='space'
+        )
+        "

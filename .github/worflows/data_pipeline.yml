@@ -1,0 +1,59 @@
+# .github/workflows/data_pipeline.yml
+name: Data Collection Pipeline
+
+on:
+  schedule:
+    - cron: '0 18 * * 1-5'  # Lundi à vendredi à 18h00 (après marché)
+  workflow_dispatch:  # Permet déclenchement manuel
+    inputs:
+      force_refresh:
+        description: 'Force le téléchargement complet'
+        required: false
+        default: 'false'
+
+jobs:
+  collect-and-clean:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+    
+    - name: Install dependencies
+      run: |
+        pip install -r requirements.txt
+    
+    - name: Collect stock data
+      run: |
+        python src/data/collector.py
+        
+    - name: Clean and preprocess data
+      run: |
+        python src/data/cleaner.py
+        
+    - name: Validate data quality
+      run: |
+        python src/data/validator.py
+        
+    - name: Archive processed data
+      uses: actions/upload-artifact@v3
+      with:
+        name: processed-data-$(date +%Y%m%d)
+        path: storage/data/
+        
+    - name: Send notification on failure
+      if: failure()
+      uses: dawidd6/action-send-mail@v3
+      with:
+        server_address: smtp.gmail.com
+        server_port: 587
+        username: ${{ secrets.EMAIL_USERNAME }}
+        password: ${{ secrets.EMAIL_PASSWORD }}
+        subject: "❌ Échec collecte données AAPL"
+        to: ${{ secrets.ALERT_EMAIL }}
+        body: "La collecte des données AAPL a échoué. Vérifier les logs."

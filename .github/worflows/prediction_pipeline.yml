@@ -1,0 +1,61 @@
+# .github/workflows/prediction_pipeline.yml
+name: Daily Prediction Pipeline
+
+on:
+  schedule:
+    - cron: '30 19 * * 1-5'  # Lundi à vendredi à 19h30
+  workflow_dispatch: true
+
+jobs:
+  daily-predictions:
+    runs-on: ubuntu-latest
+    
+    env:
+      PREDICTION_DAYS: 21
+      CONFIDENCE_THRESHOLD: 0.7
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+    
+    - name: Install dependencies
+      run: |
+        pip install -r requirements.txt
+    
+    - name: Download latest model
+      uses: actions/download-artifact@v3
+      with:
+        name: trained-models-$(date -d 'last monday' +%Y%m%d)
+        path: storage/models/
+    
+    - name: Make predictions
+      run: |
+        python src/prediction/predictor.py --days ${{ env.PREDICTION_DAYS }}
+        
+    - name: Analyze market trend
+      run: |
+        python src/prediction/analyzer.py
+        
+    - name: Check for opportunities
+      id: check-opportunity
+      run: |
+        python src/prediction/threshold.py
+        echo "OPPORTUNITY_DETECTED=$(cat opportunity_detected.txt)" >> $GITHUB_OUTPUT
+        
+    - name: Send alert if opportunity
+      if: steps.check-opportunity.outputs.OPPORTUNITY_DETECTED == 'true'
+      uses: dawidd6/action-send-mail@v3
+      with:
+        server_address: smtp.gmail.com
+        server_port: 587
+        username: ${{ secrets.EMAIL_USERNAME }}
+        password: ${{ secrets.EMAIL_PASSWORD }}
+        subject: "🚀 Opportunité AAPL détectée - $(date +%Y-%m-%d)"
+        to: ${{ secrets.TRADER_EMAIL }}
+        html_body: file://market_alert.html
+        attachments: prediction_chart.png, analysis_report.json
